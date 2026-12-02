@@ -1,0 +1,6 @@
+[submodule "Grounded-Action-Model"]
+	path = Grounded-Action-Model
+	url = https://github.com/goldwinsonick/Grounded-Action-Model.git
+[submodule "LIBERO-PRO"]
+	path = LIBERO-PRO
+	url = https://github.com/Zxy-MLlab/LIBERO-PRO.git
