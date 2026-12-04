@@ -1,2 +1,10 @@
 notebooks/temp/*
 .temp/
+
+# Python build artifacts
+*.egg-info/
+__pycache__/
+
+# Data and results (large, regenerated)
+data/
+results/

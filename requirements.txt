@@ -1,0 +1,18 @@
+# Simulator (versions from GAM's scripts/install.sh; mujoco 3.3+ breaks robosuite 1.4)
+robosuite==1.4.0
+termcolor
+bddl==1.0.1
+gym==0.25.2
+mujoco==3.2.3
+PyOpenGL-accelerate
+easydict
+cloudpickle
+future
+
+# Data + notebooks
+h5py
+numpy==1.26.4
+opencv-python==4.11.0.86
+scipy
+matplotlib
+ipykernel

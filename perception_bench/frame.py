@@ -1,0 +1,137 @@
+"""The shared frame format: what every source produces and every method and metric reads.
+
+A Frame is one moment of a scene: the sensor data a perception method gets as input
+(images, depth, camera calibration, instruction) and the ground truth to compare against
+(object poses, segmentation, robot parts). Sources without ground truth (a real camera)
+leave `objects` empty and `seg` as None.
+
+    save_frame(frame, "data/perception_bench/libero_object_v1/frames/xyz.npz")
+    frame = load_frame("data/perception_bench/libero_object_v1/frames/xyz.npz")
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
+
+import numpy as np
+
+
+@dataclass
+class CameraView:
+    """One camera's images and calibration."""
+    rgb: np.ndarray                  # (H, W, 3) uint8, upright
+    depth: np.ndarray                # (H, W) float32, metres
+    K: np.ndarray                    # (3, 3) intrinsics
+    E: np.ndarray                    # (3, 4) extrinsics, world -> camera, OpenCV axes
+    seg: Optional[np.ndarray] = None  # (H, W) int32 instance ids (ground truth; None for real cameras)
+
+
+@dataclass
+class ObjectGT:
+    """Ground truth for one object."""
+    seg_id: int                      # its pixel value in CameraView.seg
+    pos: np.ndarray                  # (3,) world, metres (the object's origin, often its base)
+    quat: np.ndarray                 # (4,) world orientation, xyzw
+
+
+@dataclass
+class RobotState:
+    joint_pos: np.ndarray            # (7,) radians
+    eef_pos: np.ndarray              # (3,) end effector, world, metres
+    eef_quat: np.ndarray             # (4,) end effector orientation, xyzw
+    gripper_qpos: np.ndarray         # (2,) finger positions
+    seg_ids: list[int] = field(default_factory=list)   # pixel ids of arm, mount, gripper
+
+
+@dataclass
+class Frame:
+    instruction: str
+    cameras: dict[str, CameraView]
+    objects: dict[str, ObjectGT] = field(default_factory=dict)
+    robot: Optional[RobotState] = None
+    objects_of_interest: list[str] = field(default_factory=list)   # the task's objects
+    id_to_name: dict[int, str] = field(default_factory=dict)       # every pixel id, robot parts included
+    sim_state: Optional[np.ndarray] = None   # simulator only: set_init_state(sim_state) recreates the frame
+    source: dict = field(default_factory=dict)   # where it came from, e.g. {"task": ..., "demo": ..., "step": ...}
+
+    def mask(self, obj_name: str, cam: str = "agentview") -> np.ndarray:
+        """Ground-truth mask (H, W) bool of one object in one camera."""
+        return self.cameras[cam].seg == self.objects[obj_name].seg_id
+
+    def box2d(self, obj_name: str, cam: str = "agentview") -> Optional[np.ndarray]:
+        """Ground-truth 2D box (x1, y1, x2, y2) in pixels: the extent of the object's visible pixels.
+        None if the object is not visible in this camera."""
+        ys, xs = np.nonzero(self.mask(obj_name, cam))
+        if len(xs) == 0:
+            return None
+        return np.array([xs.min(), ys.min(), xs.max() + 1, ys.max() + 1], np.float32)
+
+
+# ---- save / load ----------------------------------------------------------------------------------
+# One compressed .npz per frame. Arrays are stored under path-like keys ("cam/agentview/rgb",
+# "obj/basket_1/pos", ...); everything that is not an array goes into one JSON string under "meta".
+
+def save_frame(frame: Frame, path) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    arrays = {}
+    for cam, v in frame.cameras.items():
+        arrays[f"cam/{cam}/rgb"] = v.rgb
+        arrays[f"cam/{cam}/depth"] = v.depth
+        arrays[f"cam/{cam}/K"] = v.K
+        arrays[f"cam/{cam}/E"] = v.E
+        if v.seg is not None:
+            arrays[f"cam/{cam}/seg"] = v.seg
+    for name, o in frame.objects.items():
+        arrays[f"obj/{name}/pos"] = o.pos
+        arrays[f"obj/{name}/quat"] = o.quat
+    if frame.robot is not None:
+        for k in ("joint_pos", "eef_pos", "eef_quat", "gripper_qpos"):
+            arrays[f"robot/{k}"] = getattr(frame.robot, k)
+    if frame.sim_state is not None:
+        arrays["sim_state"] = frame.sim_state
+
+    meta = {
+        "instruction": frame.instruction,
+        "cameras": list(frame.cameras),
+        "object_seg_ids": {name: o.seg_id for name, o in frame.objects.items()},
+        "robot_seg_ids": frame.robot.seg_ids if frame.robot is not None else None,
+        "objects_of_interest": frame.objects_of_interest,
+        "id_to_name": {str(k): v for k, v in frame.id_to_name.items()},   # JSON keys must be strings
+        "source": frame.source,
+    }
+    arrays["meta"] = np.array(json.dumps(meta))
+    np.savez_compressed(path, **arrays)
+
+
+def load_frame(path) -> Frame:
+    with np.load(path, allow_pickle=False) as z:
+        a = {k: z[k] for k in z.files}
+    meta = json.loads(str(a["meta"]))
+
+    cameras = {
+        cam: CameraView(rgb=a[f"cam/{cam}/rgb"], depth=a[f"cam/{cam}/depth"],
+                        K=a[f"cam/{cam}/K"], E=a[f"cam/{cam}/E"], seg=a.get(f"cam/{cam}/seg"))
+        for cam in meta["cameras"]
+    }
+    objects = {
+        name: ObjectGT(seg_id=sid, pos=a[f"obj/{name}/pos"], quat=a[f"obj/{name}/quat"])
+        for name, sid in meta["object_seg_ids"].items()
+    }
+    robot = None
+    if meta["robot_seg_ids"] is not None:
+        robot = RobotState(joint_pos=a["robot/joint_pos"], eef_pos=a["robot/eef_pos"],
+                           eef_quat=a["robot/eef_quat"], gripper_qpos=a["robot/gripper_qpos"],
+                           seg_ids=meta["robot_seg_ids"])
+    return Frame(
+        instruction=meta["instruction"],
+        cameras=cameras,
+        objects=objects,
+        robot=robot,
+        objects_of_interest=meta["objects_of_interest"],
+        id_to_name={int(k): v for k, v in meta["id_to_name"].items()},
+        sim_state=a.get("sim_state"),
+        source=meta["source"],
+    )
