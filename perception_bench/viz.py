@@ -11,6 +11,7 @@ next to the ground truth.
 from __future__ import annotations
 
 from pathlib import Path
+import zlib
 
 import cv2
 import matplotlib.pyplot as plt
@@ -117,18 +118,28 @@ def draw_gt(frame: Frame, cam: str = "agentview", masks: bool = True, boxes: boo
 
 # ---- method estimates -----------------------------------------------------------------------------
 
+def name_color(name: str) -> tuple[int, int, int]:
+    """A fixed colour per name (the same name gets the same colour in every frame and every run)."""
+    hue = zlib.crc32(name.encode()) % 180
+    return tuple(int(c) for c in cv2.cvtColor(np.uint8([[[hue, 220, 255]]]), cv2.COLOR_HSV2RGB)[0, 0])
+
+
 def draw_estimates(frame: Frame, objects: MethodOutput | list[ObjectEstimate], cam: str = "agentview",
                    masks: bool = True, boxes: bool = True, centers: bool = True, boxes3d: bool = False,
-                   image: np.ndarray | None = None) -> np.ndarray:
+                   image: np.ndarray | None = None, color_by_name: bool = False) -> np.ndarray:
     """A method's objects drawn on the camera image (or on `image`, e.g. a ground-truth overlay).
     Colour = target index; objects that are not a target are grey. Works for a MethodOutput or any
     list of ObjectEstimate, so also for in-between results in MethodOutput.trace.
-    boxes3d: also draw each object's 3D box (center, size, R) as a projected wireframe."""
+    boxes3d: also draw each object's 3D box (center, size, R) as a projected wireframe.
+    color_by_name: colour every object by its name instead (e.g. all detections of a prompt-free model)."""
     objs = objects.objects if isinstance(objects, MethodOutput) else objects
     view = frame.cameras[cam]
     img = (view.rgb if image is None else image).copy()
     for o in objs:
-        color = UNASKED_COLOR if o.target is None else TARGET_COLORS[o.target % len(TARGET_COLORS)]
+        if color_by_name:
+            color = name_color(o.name)
+        else:
+            color = UNASKED_COLOR if o.target is None else TARGET_COLORS[o.target % len(TARGET_COLORS)]
         if masks and o.mask is not None:
             img = overlay_mask(img, o.mask, color, 0.4)
         if boxes and o.box2d is not None:

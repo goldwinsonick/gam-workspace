@@ -1,18 +1,20 @@
 """Ultralytics detectors (YOLOE, YOLO-World, SAM 3, plain YOLO) as one method, chosen by the weights file.
 
-    method = UltralyticsMethod("yoloe-11s-seg.pt", lift_3d=True)
+    method = UltralyticsMethod("yoloe-11s-seg.pt", depth="sensor")
     out = method(frame, ["alphabet soup", "basket"])
 
 - YOLOE / YOLO-World / SAM 3 are open-vocabulary: the target phrases become the classes ("alphabet soup").
   SAM 3 (weights file name contains "sam3") is gated on Hugging Face: the file must already exist,
   it is never downloaded here. quantize=16 (fp16) roughly halves its GPU memory.
-- Plain YOLO (e.g. YOLO26-seg) only knows its training classes (COCO): a target is found only if
-  its phrase is one of them.
+- Prompt-free YOLOE (weights file name contains "-pf", e.g. yoloe-11l-seg-pf.pt) segments everything it
+  knows from its own fixed vocabulary (~4.5k names), with no prompt. Targets may be empty.
+- Plain YOLO (e.g. YOLO26-seg) and prompt-free YOLOE use their own class names: a target is found
+  only if its phrase is exactly one of them.
 - Each target gets the highest-scoring detection of its phrase. Two targets with the same phrase
   ("moka pot" twice) get the two best, different detections. All detections go to trace["detections"].
-- lift_3d: mask (or box, for models without masks) + depth -> 3D points, center, size (geometry.lift_mask).
-  depth: where the depth comes from, a DepthEstimator config: "sensor" (the frame's own depth) or
-  e.g. {"mode": "da3", "weights": "weights/DA3METRIC-LARGE"}.
+- depth: None (default) = 2D only: masks and boxes, no 3D. Otherwise a DepthEstimator config, and each
+  mask (or box, for models without masks) + that depth -> 3D points, center, size (geometry.lift_mask):
+  "sensor" (the frame's own depth) or e.g. {"mode": "da3", "weights": "weights/DA3METRIC-LARGE"}.
 """
 from __future__ import annotations
 
@@ -31,7 +33,7 @@ class UltralyticsMethod(Method):
     name = "ultralytics"
 
     def __init__(self, weights: str = "yoloe-11s-seg.pt", conf: float = 0.05, device: str | None = None,
-                 cam: str = "agentview", lift_3d: bool = True, depth: str | dict = "sensor",
+                 cam: str = "agentview", depth: str | dict | None = None,
                  erode_px: int = 2, depth_band: float = 0.10, quantize: int | None = None):
         import ultralytics
         w = Path(weights).name.lower()
@@ -47,7 +49,8 @@ class UltralyticsMethod(Method):
                 overrides["device"] = device
             self.kind, self.model = "sam3", SAM3SemanticPredictor(overrides=overrides)
         elif "yoloe" in w:
-            self.kind, self.model = "yoloe", ultralytics.YOLOE(weights)
+            self.kind = "yoloe_pf" if "-pf" in w else "yoloe"
+            self.model = ultralytics.YOLOE(weights)
         elif "world" in w:
             self.kind, self.model = "yoloworld", ultralytics.YOLOWorld(weights)
         else:
@@ -55,16 +58,17 @@ class UltralyticsMethod(Method):
         self.name = f"ultralytics:{weights}"
         self.conf, self.device, self.cam = conf, device, cam
         self.extra = {} if quantize is None else {"quantize": quantize}   # precision, e.g. 16 = fp16
-        self.lift_3d = lift_3d
-        depth_cfg = {"mode": depth} if isinstance(depth, str) else dict(depth)
-        self.depth = DepthEstimator(**depth_cfg) if lift_3d else None
+        if depth is None:
+            self.depth = None
+        else:
+            self.depth = DepthEstimator(**({"mode": depth} if isinstance(depth, str) else dict(depth)))
         self.erode_px, self.depth_band = erode_px, depth_band
         self._classes = None                       # phrases currently set as classes
 
     # ---- classes ------------------------------------------------------------------------------
     def _set_classes(self, phrases: list[str]) -> list[str]:
         """Make the model look for these phrases; returns the class names in index order."""
-        if self.kind == "closed":
+        if self.kind in ("closed", "yoloe_pf"):     # own fixed vocabulary
             return list(self.model.names.values())
         if self.kind == "sam3":                    # SAM 3 gets the phrases with every call (estimate)
             return list(phrases)
@@ -96,14 +100,14 @@ class UltralyticsMethod(Method):
         cls = r.boxes.cls.cpu().numpy().astype(int) if r.boxes is not None else np.zeros(0, int)
         masks = r.masks.data.cpu().numpy().astype(bool) if r.masks is not None else None   # (N, H, W)
 
-        depth = self.depth(frame, self.cam) if self.lift_3d else None
+        depth = self.depth(frame, self.cam) if self.depth is not None else None
         detections = []
         for i in range(len(boxes)):
             est = ObjectEstimate(name=class_names[cls[i]], score=float(scores[i]),
                                  box2d=boxes[i].astype(np.float32),
                                  mask=masks[i] if masks is not None else None,
                                  extras={"class_id": int(cls[i])})
-            if self.lift_3d:
+            if depth is not None:
                 m = est.mask if est.mask is not None else box_to_mask(est.box2d, depth.shape)
                 obj3d = lift_mask(m, depth, view.K, view.E, erode_px=self.erode_px, depth_band=self.depth_band)
                 if obj3d is not None:

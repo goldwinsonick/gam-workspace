@@ -27,7 +27,8 @@ class HelpFormat(argparse.RawDescriptionHelpFormatter):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=HelpFormat)
     ap.add_argument("--method", required=True, metavar="YAML", help="method config")
-    ap.add_argument("--targets", required=True, metavar="PHRASES", help="comma-separated target phrases")
+    ap.add_argument("--targets", default="", metavar="PHRASES",
+                    help="comma-separated target phrases (leave out for a prompt-free model: shows everything)")
     ap.add_argument("--out", default=None, metavar="DIR", help="output folder for saved frames")
     ap.add_argument("--no-2d", action="store_true", help="hide masks and 2D boxes")
     ap.add_argument("--no-3d", action="store_true", help="hide 3D boxes")
@@ -51,10 +52,14 @@ def main():
             fr = cam.read()
             out = method(fr, targets)
             show2d = not args.no_2d                                                # masks + 2D boxes
-            det = draw_estimates(fr, out.trace.get("detections", []), cam=CAM,     # everything seen: grey
-                                 masks=show2d, boxes=show2d)
-            det = draw_estimates(fr, out, cam=CAM, image=det,                      # best per target: coloured,
-                                 masks=show2d, boxes=show2d, boxes3d=not args.no_3d)   # with its 3D box
+            if targets:
+                det = draw_estimates(fr, out.trace.get("detections", []), cam=CAM,     # everything seen: grey
+                                     masks=show2d, boxes=show2d)
+                det = draw_estimates(fr, out, cam=CAM, image=det,                      # best per target: coloured,
+                                     masks=show2d, boxes=show2d, boxes3d=not args.no_3d)   # with its 3D box
+            else:                                                                  # no targets: every detection,
+                det = draw_estimates(fr, out.trace.get("detections", []), cam=CAM,     # coloured by class name
+                                     masks=show2d, boxes=show2d, boxes3d=not args.no_3d, color_by_name=True)
             dep = depth_to_rgb(fr.cameras[CAM].depth, 0.0, args.max_depth)
             now = time.perf_counter()
             a = 0.1                                                                # smoothing: recent ~10 frames
@@ -63,10 +68,10 @@ def main():
             t_prev = now
             view = np.concatenate([det, dep], axis=1)
             if not args.no_info:
-                found = len({o.target for o in out.objects})
-                view = label(view, f"{fps:.1f} fps | method {method_ms:.0f} ms | "
-                                   f"{len(out.trace.get('detections', []))} detections | "
-                                   f"targets {found}/{len(targets)} | q quit, s save")
+                info = f"{fps:.1f} fps | method {method_ms:.0f} ms | {len(out.trace.get('detections', []))} detections"
+                if targets:
+                    info += f" | targets {len({o.target for o in out.objects})}/{len(targets)}"
+                view = label(view, f"{info} | q quit, s save")
             cv2.imshow("live", cv2.cvtColor(view, cv2.COLOR_RGB2BGR))
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q"):
