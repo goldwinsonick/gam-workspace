@@ -106,6 +106,19 @@ class MethodOutput:
 # ---- save / load ----------------------------------------------------------------------------------
 # One compressed .npz per frame. Arrays are stored under path-like keys ("cam/agentview/rgb",
 # "obj/basket_1/pos", ...); everything that is not an array goes into one JSON string under "meta".
+# Depth is stored as uint16 millimetres (what depth sensors measure; ~3x smaller than float32 metres)
+# and loaded back as float32 metres. Files saved earlier with float32 metres still load: the array's
+# dtype says which it is.
+
+def _depth_to_mm(depth: np.ndarray) -> np.ndarray:
+    """float metres -> uint16 millimetres. No reading (<= 0 or NaN) stays 0; capped at 65.535 m."""
+    d = np.nan_to_num(np.asarray(depth, np.float64), nan=0.0, posinf=0.0)
+    return np.clip(np.round(d * 1000.0), 0, 65535).astype(np.uint16)
+
+
+def _depth_from_file(d: np.ndarray) -> np.ndarray:
+    return d.astype(np.float32) / 1000.0 if d.dtype == np.uint16 else d.astype(np.float32)
+
 
 def save_frame(frame: Frame, path) -> None:
     path = Path(path)
@@ -113,7 +126,7 @@ def save_frame(frame: Frame, path) -> None:
     arrays = {}
     for cam, v in frame.cameras.items():
         arrays[f"cam/{cam}/rgb"] = v.rgb
-        arrays[f"cam/{cam}/depth"] = v.depth
+        arrays[f"cam/{cam}/depth"] = _depth_to_mm(v.depth)
         arrays[f"cam/{cam}/K"] = v.K
         arrays[f"cam/{cam}/E"] = v.E
         if v.seg is not None:
@@ -130,6 +143,7 @@ def save_frame(frame: Frame, path) -> None:
     meta = {
         "instruction": frame.instruction,
         "cameras": list(frame.cameras),
+        "depth_unit": "mm",                       # for people reading the file; loading uses the dtype
         "object_seg_ids": {name: o.seg_id for name, o in frame.objects.items()},
         "robot_seg_ids": frame.robot.seg_ids if frame.robot is not None else None,
         "objects_of_interest": frame.objects_of_interest,
@@ -146,7 +160,7 @@ def load_frame(path) -> Frame:
     meta = json.loads(str(a["meta"]))
 
     cameras = {
-        cam: CameraView(rgb=a[f"cam/{cam}/rgb"], depth=a[f"cam/{cam}/depth"],
+        cam: CameraView(rgb=a[f"cam/{cam}/rgb"], depth=_depth_from_file(a[f"cam/{cam}/depth"]),
                         K=a[f"cam/{cam}/K"], E=a[f"cam/{cam}/E"], seg=a.get(f"cam/{cam}/seg"))
         for cam in meta["cameras"]
     }

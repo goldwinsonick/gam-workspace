@@ -105,6 +105,21 @@ done
 
 Frames are exported from these with [02_libero_source.ipynb](./notebooks/02_libero_source.ipynb).
 
+## How to Use
+
+### Quick Demos
+``` bash
+python scripts/live.py --method configs/methods/sam3.yaml --targets "person,phone" 
+```
+
+``` bash
+python scripts/record.py --out data/perception_bench/realsense/cafe --name cafe_01
+```
+
+``` bash
+python scripts/view.py data/perception_bench/libero_goal/frames
+```
+
 ## Notes / LogBooks
 
 ### 01/12/2026 - MuJoCo and LeRobot's LIBERO Tutorial
@@ -114,7 +129,7 @@ Getting grasp on MuJoCo Simulation with [![Open In Colab](https://colab.research
 Follow through LIBERO Tutorial: [**LeRobot's LIBERO Introduction**](https://huggingface.co/docs/lerobot//libero)
 
 
-### 02/12/2026 - LIBERO-PRO Test on GAM
+<!-- ### 02/12/2026 - LIBERO-PRO Test on GAM
 
 Ran Object-Language and Goal-Object evaluation on LIBERO-PRO.
 
@@ -143,3 +158,4 @@ Got Object-Language (1.0) and Goal-Object (0.6). Similar to paper's (0.99 and 0.
         <td><b>Task:</b> put the cream cheese in the bowl</td>
     </tr>
 </table>
+ -->

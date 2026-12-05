@@ -44,6 +44,7 @@ def lift_mask(mask: np.ndarray, depth: np.ndarray, K: np.ndarray, E: np.ndarray,
     - The box is axis-aligned in the world (R = identity) and spans the 2nd-98th percentile of the
       points; center is its middle. Only the visible surface is seen, so the center sits towards the
       camera side of the object.
+    - Depth <= 0 or NaN means "no reading" (holes in real depth sensors) and is ignored.
     Returns None if fewer than min_points valid points remain."""
     if erode_px > 0:
         import cv2
@@ -54,8 +55,11 @@ def lift_mask(mask: np.ndarray, depth: np.ndarray, K: np.ndarray, E: np.ndarray,
     if mask.sum() < min_points:
         return None
     z = depth[mask]
+    valid = np.isfinite(z) & (z > 0)               # holes: no depth reading
+    if valid.sum() < min_points:
+        return None
     keep = mask.copy()
-    keep[mask] = np.abs(z - np.median(z[np.isfinite(z)])) < depth_band
+    keep[mask] = valid & (np.abs(z - np.median(z[valid])) < depth_band)
     pts = depth_to_points(depth, K, E, keep)
     if len(pts) < min_points:
         return None

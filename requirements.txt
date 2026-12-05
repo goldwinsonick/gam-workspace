@@ -19,3 +19,5 @@ ipykernel
 
 # Depth Anything 3 deps
 -e third_party/Depth-Anything-3 
+
+pyrealsesne2

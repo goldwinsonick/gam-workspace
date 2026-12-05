@@ -54,6 +54,29 @@ def draw_cross(img: np.ndarray, u: float, v: float, color, size: int = 6) -> np.
     return out
 
 
+# 3D box corners: index = 4*x + 2*y + z (each 0 or 1), so the 12 edges join corners differing in one bit
+BOX_EDGES = [(0, 1), (0, 2), (0, 4), (1, 3), (1, 5), (2, 3), (2, 6), (3, 7), (4, 5), (4, 6), (5, 7), (6, 7)]
+
+
+def box3d_corners(center, size, R) -> np.ndarray:
+    """(8, 3) world corners of a 3D box with the given center, extents and rotation (columns = box axes)."""
+    unit = np.array([[x, y, z] for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)])
+    return np.asarray(center) + (unit * np.asarray(size)) @ np.asarray(R).T
+
+
+def draw_box3d(img: np.ndarray, center, size, R, K: np.ndarray, E: np.ndarray, color,
+               thickness: int = 2) -> np.ndarray:
+    """Wireframe of a 3D box projected into the image (skipped if a corner is behind the camera)."""
+    p = E[:, :3] @ box3d_corners(center, size, R).T + E[:, 3:4]       # world -> camera, (3, 8)
+    if (p[2] <= 0).any():
+        return img
+    uv = np.round((K @ p)[:2] / p[2]).astype(int)
+    out = img.copy()
+    for a, b in BOX_EDGES:
+        cv2.line(out, (int(uv[0, a]), int(uv[1, a])), (int(uv[0, b]), int(uv[1, b])), color, thickness, cv2.LINE_AA)
+    return out
+
+
 def depth_to_rgb(depth: np.ndarray, vmin: float | None = None, vmax: float | None = None) -> np.ndarray:
     """Depth (metres) as a colour image, near = dark."""
     vmin = float(np.min(depth)) if vmin is None else vmin
@@ -95,11 +118,12 @@ def draw_gt(frame: Frame, cam: str = "agentview", masks: bool = True, boxes: boo
 # ---- method estimates -----------------------------------------------------------------------------
 
 def draw_estimates(frame: Frame, objects: MethodOutput | list[ObjectEstimate], cam: str = "agentview",
-                   masks: bool = True, boxes: bool = True, centers: bool = True,
+                   masks: bool = True, boxes: bool = True, centers: bool = True, boxes3d: bool = False,
                    image: np.ndarray | None = None) -> np.ndarray:
     """A method's objects drawn on the camera image (or on `image`, e.g. a ground-truth overlay).
     Colour = target index; objects that are not a target are grey. Works for a MethodOutput or any
-    list of ObjectEstimate, so also for in-between results in MethodOutput.trace."""
+    list of ObjectEstimate, so also for in-between results in MethodOutput.trace.
+    boxes3d: also draw each object's 3D box (center, size, R) as a projected wireframe."""
     objs = objects.objects if isinstance(objects, MethodOutput) else objects
     view = frame.cameras[cam]
     img = (view.rgb if image is None else image).copy()
@@ -110,6 +134,8 @@ def draw_estimates(frame: Frame, objects: MethodOutput | list[ObjectEstimate], c
         if boxes and o.box2d is not None:
             label = f"{'-' if o.target is None else o.target}: {o.name} {o.score:.2f}"
             img = draw_box(img, o.box2d, color, label)
+        if boxes3d and o.center is not None and o.size is not None:
+            img = draw_box3d(img, o.center, o.size, o.R if o.R is not None else np.eye(3), view.K, view.E, color)
         if centers and o.center is not None:
             u, v, z = project(view.K, view.E, o.center)
             if z > 0 and 0 <= u < img.shape[1] and 0 <= v < img.shape[0]:
