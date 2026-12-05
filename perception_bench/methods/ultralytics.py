@@ -1,9 +1,11 @@
-"""Ultralytics detectors (YOLOE, YOLO-World, plain YOLO) as one method, chosen by the weights file.
+"""Ultralytics detectors (YOLOE, YOLO-World, SAM 3, plain YOLO) as one method, chosen by the weights file.
 
     method = UltralyticsMethod("yoloe-11s-seg.pt", lift_3d=True)
     out = method(frame, ["alphabet soup", "basket"])
 
-- YOLOE / YOLO-World are open-vocabulary: the target phrases become the classes ("alphabet soup").
+- YOLOE / YOLO-World / SAM 3 are open-vocabulary: the target phrases become the classes ("alphabet soup").
+  SAM 3 (weights file name contains "sam3") is gated on Hugging Face: the file must already exist,
+  it is never downloaded here. quantize=16 (fp16) roughly halves its GPU memory.
 - Plain YOLO (e.g. YOLO26-seg) only knows its training classes (COCO): a target is found only if
   its phrase is one of them.
 - Each target gets the highest-scoring detection of its phrase. Two targets with the same phrase
@@ -13,6 +15,8 @@
   e.g. {"mode": "da3", "weights": "weights/DA3METRIC-LARGE"}.
 """
 from __future__ import annotations
+
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -28,10 +32,21 @@ class UltralyticsMethod(Method):
 
     def __init__(self, weights: str = "yoloe-11s-seg.pt", conf: float = 0.05, device: str | None = None,
                  cam: str = "agentview", lift_3d: bool = True, depth: str | dict = "sensor",
-                 erode_px: int = 2, depth_band: float = 0.10):
+                 erode_px: int = 2, depth_band: float = 0.10, quantize: int | None = None):
         import ultralytics
-        w = str(weights).lower()
-        if "yoloe" in w:
+        w = Path(weights).name.lower()
+        if "sam3" in w:
+            if not Path(weights).exists():
+                raise FileNotFoundError(f"SAM 3 weights {weights!r} not found (gated on Hugging Face; download them first)")
+            from ultralytics.models.sam import SAM3SemanticPredictor
+            overrides = dict(model=str(weights), task="segment", mode="predict", conf=conf,
+                             save=False, verbose=False)
+            if quantize is not None:
+                overrides["quantize"] = quantize
+            if device is not None:
+                overrides["device"] = device
+            self.kind, self.model = "sam3", SAM3SemanticPredictor(overrides=overrides)
+        elif "yoloe" in w:
             self.kind, self.model = "yoloe", ultralytics.YOLOE(weights)
         elif "world" in w:
             self.kind, self.model = "yoloworld", ultralytics.YOLOWorld(weights)
@@ -39,6 +54,7 @@ class UltralyticsMethod(Method):
             self.kind, self.model = "closed", ultralytics.YOLO(weights)
         self.name = f"ultralytics:{weights}"
         self.conf, self.device, self.cam = conf, device, cam
+        self.extra = {} if quantize is None else {"quantize": quantize}   # precision, e.g. 16 = fp16
         self.lift_3d = lift_3d
         depth_cfg = {"mode": depth} if isinstance(depth, str) else dict(depth)
         self.depth = DepthEstimator(**depth_cfg) if lift_3d else None
@@ -50,6 +66,8 @@ class UltralyticsMethod(Method):
         """Make the model look for these phrases; returns the class names in index order."""
         if self.kind == "closed":
             return list(self.model.names.values())
+        if self.kind == "sam3":                    # SAM 3 gets the phrases with every call (estimate)
+            return list(phrases)
         if phrases != self._classes:               # the text encoder is slow-ish: only when phrases change
             if self.kind == "yoloe":
                 try:
@@ -67,8 +85,12 @@ class UltralyticsMethod(Method):
         phrases = list(dict.fromkeys(targets))                         # unique, in order
         class_names = self._set_classes(phrases)
 
-        r = self.model.predict(cv2.cvtColor(view.rgb, cv2.COLOR_RGB2BGR),   # Ultralytics expects BGR arrays
-                               conf=self.conf, device=self.device, retina_masks=True, verbose=False)[0]
+        bgr = cv2.cvtColor(view.rgb, cv2.COLOR_RGB2BGR)                # Ultralytics expects BGR arrays
+        if self.kind == "sam3":
+            r = self.model(source=bgr, text=phrases)[0]                # class ids follow the phrase order
+        else:
+            r = self.model.predict(bgr, conf=self.conf, device=self.device, retina_masks=True,
+                                   verbose=False, **self.extra)[0]
         boxes = r.boxes.xyxy.cpu().numpy() if r.boxes is not None else np.zeros((0, 4))
         scores = r.boxes.conf.cpu().numpy() if r.boxes is not None else np.zeros(0)
         cls = r.boxes.cls.cpu().numpy().astype(int) if r.boxes is not None else np.zeros(0, int)

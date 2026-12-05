@@ -9,3 +9,20 @@ __pycache__/
 data/
 results/
 weights/
+
+# Model files anywhere (e.g. Ultralytics drops mobileclip_blt.ts into the current folder)
+*.pt
+*.pth
+*.ts
+*.safetensors
+*.onnx
+*.engine
+
+# Large data files anywhere
+*.hdf5
+*.npz
+
+# Environment and tool output
+.venv/
+.ipynb_checkpoints/
+runs/

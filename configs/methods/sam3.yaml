@@ -1,0 +1,4 @@
+method: ultralytics
+weights: weights/sam3.pt
+conf: 0.25
+quantize: 16
