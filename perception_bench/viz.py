@@ -16,21 +16,18 @@ import cv2
 import matplotlib.pyplot as plt
 import numpy as np
 
-from perception_bench.frame import Frame
+from perception_bench.frame import Frame, MethodOutput, ObjectEstimate
+from perception_bench.geometry import project
 
 ROBOT_COLOR = (150, 150, 150)
+TARGET_COLORS = [(255, 140, 0), (0, 200, 255), (255, 0, 200), (120, 255, 0), (255, 230, 0), (160, 90, 255)]
+UNASKED_COLOR = (200, 200, 200)
 
 
 def color_for(i: int) -> tuple[int, int, int]:
     """A fixed, distinct RGB colour per integer id (the same id always gets the same colour)."""
     r, g, b, _ = plt.get_cmap("tab10")(i % 10)
     return int(r * 255), int(g * 255), int(b * 255)
-
-
-def project(K: np.ndarray, E: np.ndarray, p_world: np.ndarray) -> tuple[float, float, float]:
-    """World point (3,) -> pixel (u, v) and depth z in the camera (z <= 0: behind the camera)."""
-    u, v, z = K @ (E @ np.append(p_world, 1.0))
-    return u / z, v / z, z
 
 
 # ---- drawing primitives (image in, image out) -----------------------------------------------------
@@ -90,6 +87,31 @@ def draw_gt(frame: Frame, cam: str = "agentview", masks: bool = True, boxes: boo
                 img = draw_box(img, box, color, name)
         if centers:
             u, v, z = project(view.K, view.E, obj.pos)
+            if z > 0 and 0 <= u < img.shape[1] and 0 <= v < img.shape[0]:
+                img = draw_cross(img, u, v, color)
+    return img
+
+
+# ---- method estimates -----------------------------------------------------------------------------
+
+def draw_estimates(frame: Frame, objects: MethodOutput | list[ObjectEstimate], cam: str = "agentview",
+                   masks: bool = True, boxes: bool = True, centers: bool = True,
+                   image: np.ndarray | None = None) -> np.ndarray:
+    """A method's objects drawn on the camera image (or on `image`, e.g. a ground-truth overlay).
+    Colour = target index; objects that are not a target are grey. Works for a MethodOutput or any
+    list of ObjectEstimate, so also for in-between results in MethodOutput.trace."""
+    objs = objects.objects if isinstance(objects, MethodOutput) else objects
+    view = frame.cameras[cam]
+    img = (view.rgb if image is None else image).copy()
+    for o in objs:
+        color = UNASKED_COLOR if o.target is None else TARGET_COLORS[o.target % len(TARGET_COLORS)]
+        if masks and o.mask is not None:
+            img = overlay_mask(img, o.mask, color, 0.4)
+        if boxes and o.box2d is not None:
+            label = f"{'-' if o.target is None else o.target}: {o.name} {o.score:.2f}"
+            img = draw_box(img, o.box2d, color, label)
+        if centers and o.center is not None:
+            u, v, z = project(view.K, view.E, o.center)
             if z > 0 and 0 <= u < img.shape[1] and 0 <= v < img.shape[0]:
                 img = draw_cross(img, u, v, color)
     return img

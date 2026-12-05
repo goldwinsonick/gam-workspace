@@ -8,3 +8,4 @@ __pycache__/
 # Data and results (large, regenerated)
 data/
 results/
+weights/

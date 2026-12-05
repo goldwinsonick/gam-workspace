@@ -99,11 +99,14 @@ def get_frame(env, obs, cameras=CAMERAS, source=None) -> Frame:
             seg=np.ascontiguousarray(obs[f"{cam}_segmentation_instance"][::-1, :, 0]).astype(np.int32),
         )
 
+    # Poses straight from the simulator: LIBERO makes {name}_pos observations only for movable objects,
+    # not for fixtures (cabinet, stove, rack); obj_body_id has both. Same values as LIBERO's observables.
+    body_id = env.env.obj_body_id
     objects = {
         name: ObjectGT(seg_id=pid,
-                       pos=np.asarray(obs[f"{name}_pos"], np.float64),
-                       quat=np.asarray(obs[f"{name}_quat"], np.float64))
-        for pid, (name, kind) in ids.items() if kind == "object"
+                       pos=np.array(sim.data.body_xpos[body_id[name]], np.float64),
+                       quat=np.array(sim.data.body_xquat[body_id[name]][[1, 2, 3, 0]], np.float64))   # wxyz -> xyzw
+        for pid, (name, kind) in ids.items() if kind == "object" and name in body_id
     }
 
     robot = RobotState(

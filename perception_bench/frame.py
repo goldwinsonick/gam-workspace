@@ -69,6 +69,40 @@ class Frame:
         return np.array([xs.min(), ys.min(), xs.max() + 1, ys.max() + 1], np.float32)
 
 
+# ---- method input / output ------------------------------------------------------------------------
+# Input: the frame + targets, a list of phrases of the objects to find/track, e.g.
+# ["moka pot", "moka pot", "stove"]. A target is identified by its index in the list; the same phrase
+# twice means two different instances. Methods know nothing about what the targets are for.
+
+@dataclass
+class ObjectEstimate:
+    """One object a method found. Fields a method cannot produce stay None."""
+    target: Optional[int] = None     # index of the target it is (0, 1, ...); None = seen but not a target
+    name: str = ""                   # what the method calls it (the phrase, a class name, ...)
+    score: float = 1.0
+    box2d: Optional[np.ndarray] = None    # (4,) x1, y1, x2, y2, pixels (in the main camera)
+    mask: Optional[np.ndarray] = None     # (H, W) bool
+    center: Optional[np.ndarray] = None   # (3,) world, metres
+    size: Optional[np.ndarray] = None     # (3,) 3D box extents, metres
+    R: Optional[np.ndarray] = None        # (3, 3) 3D box rotation, world (columns = box axes)
+    points: Optional[np.ndarray] = None   # (N, 3) object point cloud, world
+    extras: dict = field(default_factory=dict)   # method-specific (click point, class id, track id, ...)
+
+
+@dataclass
+class MethodOutput:
+    objects: list[ObjectEstimate]
+    depth: Optional[np.ndarray] = None     # (H, W) depth the method predicted, metres, if any
+    features: Optional[np.ndarray] = None  # backbone features, if any
+    time_ms: float = 0.0                   # filled by Method.__call__
+    trace: dict = field(default_factory=dict)   # in-between results, free-form (lists of ObjectEstimate where possible)
+
+    def for_target(self, i: int) -> Optional[ObjectEstimate]:
+        """The highest-scoring object for target i, or None."""
+        cands = [o for o in self.objects if o.target == i]
+        return max(cands, key=lambda o: o.score) if cands else None
+
+
 # ---- save / load ----------------------------------------------------------------------------------
 # One compressed .npz per frame. Arrays are stored under path-like keys ("cam/agentview/rgb",
 # "obj/basket_1/pos", ...); everything that is not an array goes into one JSON string under "meta".

@@ -2,18 +2,29 @@
 
 This repository contains my workspace experimenting with the [**Grounded Action Model (GAM)**](https://grounded-action-model.github.io/).
 
-Due to limited resources, I'll use **Google Colab extension in VSCode** for GPU runtimes.
+The project was tested on:
+- **Google Colab extension in VSCode** for GPU runtimes (T4 / L4).
+- **Local Machine** with **RTX 3060 6GB** and **24GB RAM**.
+
+Dataset comes from **LIBERO Simulations** and **Realsense D435i** recordings.
 
 ## Project Structure
 
-``` 
-gam-workspace/
-├── Grounded-Action-Model/
-├── LIBERO-PRO/
-├── notebooks/
-└── docs/
 ```
-
+gam-workspace/
+├── Grounded-Action-Model/  # GAM (submodule)
+├── LIBERO-PRO/             # LIBERO-PRO (submodule)
+|
+├── perception_bench/       # library for perception experimentations
+├── notebooks/              # Python Notebooks for GAM and Perception testing
+├── configs/                # YAML configs
+├── data/                   # datasets and saved frames (.gitignored)
+├── weights/                # downloaded model weights (.gitignored)
+|
+├── docs/                   # documentations
+├── pyproject.toml          # perception_bench deps
+└── requirements.txt
+```
 
 ## Notes / LogBooks
 

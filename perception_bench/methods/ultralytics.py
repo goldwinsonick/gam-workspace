@@ -1,0 +1,100 @@
+"""Ultralytics detectors (YOLOE, YOLO-World, plain YOLO) as one method, chosen by the weights file.
+
+    method = UltralyticsMethod("yoloe-11s-seg.pt", lift_3d=True)
+    out = method(frame, ["alphabet soup", "basket"])
+
+- YOLOE / YOLO-World are open-vocabulary: the target phrases become the classes ("alphabet soup").
+- Plain YOLO (e.g. YOLO26-seg) only knows its training classes (COCO): a target is found only if
+  its phrase is one of them.
+- Each target gets the highest-scoring detection of its phrase. Two targets with the same phrase
+  ("moka pot" twice) get the two best, different detections. All detections go to trace["detections"].
+- lift_3d: mask (or box, for models without masks) + depth -> 3D points, center, size (geometry.lift_mask).
+  depth: "sensor" = the frame's own depth; more sources (predicted depth) can be added here.
+"""
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+from perception_bench.frame import Frame, MethodOutput, ObjectEstimate
+from perception_bench.geometry import box_to_mask, lift_mask
+from perception_bench.methods.base import Method
+
+
+class UltralyticsMethod(Method):
+    name = "ultralytics"
+
+    def __init__(self, weights: str = "yoloe-11s-seg.pt", conf: float = 0.05, device: str | None = None,
+                 cam: str = "agentview", lift_3d: bool = True, depth: str = "sensor",
+                 erode_px: int = 2, depth_band: float = 0.10):
+        import ultralytics
+        w = str(weights).lower()
+        if "yoloe" in w:
+            self.kind, self.model = "yoloe", ultralytics.YOLOE(weights)
+        elif "world" in w:
+            self.kind, self.model = "yoloworld", ultralytics.YOLOWorld(weights)
+        else:
+            self.kind, self.model = "closed", ultralytics.YOLO(weights)
+        self.name = f"ultralytics:{weights}"
+        self.conf, self.device, self.cam = conf, device, cam
+        self.lift_3d, self.depth = lift_3d, depth
+        self.erode_px, self.depth_band = erode_px, depth_band
+        self._classes = None                       # phrases currently set as classes
+
+    # ---- classes ------------------------------------------------------------------------------
+    def _set_classes(self, phrases: list[str]) -> list[str]:
+        """Make the model look for these phrases; returns the class names in index order."""
+        if self.kind == "closed":
+            return list(self.model.names.values())
+        if phrases != self._classes:               # the text encoder is slow-ish: only when phrases change
+            if self.kind == "yoloe":
+                try:
+                    self.model.set_classes(phrases, self.model.get_text_pe(phrases))   # older Ultralytics API
+                except (AttributeError, TypeError):
+                    self.model.set_classes(phrases)
+            else:
+                self.model.set_classes(phrases)
+            self._classes = list(phrases)
+        return list(phrases)
+
+    def _depth(self, frame: Frame) -> np.ndarray:
+        if self.depth == "sensor":
+            return frame.cameras[self.cam].depth
+        raise ValueError(f"unknown depth source {self.depth!r}")
+
+    # ---- estimate -----------------------------------------------------------------------------
+    def estimate(self, frame: Frame, targets: list[str]) -> MethodOutput:
+        view = frame.cameras[self.cam]
+        phrases = list(dict.fromkeys(targets))                         # unique, in order
+        class_names = self._set_classes(phrases)
+
+        r = self.model.predict(cv2.cvtColor(view.rgb, cv2.COLOR_RGB2BGR),   # Ultralytics expects BGR arrays
+                               conf=self.conf, device=self.device, retina_masks=True, verbose=False)[0]
+        boxes = r.boxes.xyxy.cpu().numpy() if r.boxes is not None else np.zeros((0, 4))
+        scores = r.boxes.conf.cpu().numpy() if r.boxes is not None else np.zeros(0)
+        cls = r.boxes.cls.cpu().numpy().astype(int) if r.boxes is not None else np.zeros(0, int)
+        masks = r.masks.data.cpu().numpy().astype(bool) if r.masks is not None else None   # (N, H, W)
+
+        depth = self._depth(frame) if self.lift_3d else None
+        detections = []
+        for i in range(len(boxes)):
+            est = ObjectEstimate(name=class_names[cls[i]], score=float(scores[i]),
+                                 box2d=boxes[i].astype(np.float32),
+                                 mask=masks[i] if masks is not None else None,
+                                 extras={"class_id": int(cls[i])})
+            if self.lift_3d:
+                m = est.mask if est.mask is not None else box_to_mask(est.box2d, depth.shape)
+                obj3d = lift_mask(m, depth, view.K, view.E, erode_px=self.erode_px, depth_band=self.depth_band)
+                if obj3d is not None:
+                    est.center, est.size, est.R, est.points = obj3d["center"], obj3d["size"], obj3d["R"], obj3d["points"]
+            detections.append(est)
+
+        # each target: the best detection of its phrase not already taken by an earlier target
+        objects, taken = [], set()
+        for t, phrase in enumerate(targets):
+            cands = sorted((i for i, d in enumerate(detections) if d.name == phrase and i not in taken),
+                           key=lambda i: -detections[i].score)
+            if cands:
+                taken.add(cands[0])
+                objects.append(ObjectEstimate(**{**detections[cands[0]].__dict__, "target": t}))
+        return MethodOutput(objects=objects, depth=depth, trace={"detections": detections})
