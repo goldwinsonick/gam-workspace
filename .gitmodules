@@ -4,3 +4,6 @@
 [submodule "LIBERO-PRO"]
 	path = LIBERO-PRO
 	url = https://github.com/Zxy-MLlab/LIBERO-PRO.git
+[submodule "third_party/Depth-Anything-3"]
+	path = third_party/Depth-Anything-3
+	url = https://github.com/ByteDance-Seed/Depth-Anything-3

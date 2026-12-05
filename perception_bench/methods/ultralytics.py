@@ -9,13 +9,15 @@
 - Each target gets the highest-scoring detection of its phrase. Two targets with the same phrase
   ("moka pot" twice) get the two best, different detections. All detections go to trace["detections"].
 - lift_3d: mask (or box, for models without masks) + depth -> 3D points, center, size (geometry.lift_mask).
-  depth: "sensor" = the frame's own depth; more sources (predicted depth) can be added here.
+  depth: where the depth comes from, a DepthEstimator config: "sensor" (the frame's own depth) or
+  e.g. {"mode": "da3", "weights": "weights/DA3METRIC-LARGE"}.
 """
 from __future__ import annotations
 
 import cv2
 import numpy as np
 
+from perception_bench.depth import DepthEstimator
 from perception_bench.frame import Frame, MethodOutput, ObjectEstimate
 from perception_bench.geometry import box_to_mask, lift_mask
 from perception_bench.methods.base import Method
@@ -25,7 +27,7 @@ class UltralyticsMethod(Method):
     name = "ultralytics"
 
     def __init__(self, weights: str = "yoloe-11s-seg.pt", conf: float = 0.05, device: str | None = None,
-                 cam: str = "agentview", lift_3d: bool = True, depth: str = "sensor",
+                 cam: str = "agentview", lift_3d: bool = True, depth: str | dict = "sensor",
                  erode_px: int = 2, depth_band: float = 0.10):
         import ultralytics
         w = str(weights).lower()
@@ -37,7 +39,9 @@ class UltralyticsMethod(Method):
             self.kind, self.model = "closed", ultralytics.YOLO(weights)
         self.name = f"ultralytics:{weights}"
         self.conf, self.device, self.cam = conf, device, cam
-        self.lift_3d, self.depth = lift_3d, depth
+        self.lift_3d = lift_3d
+        depth_cfg = {"mode": depth} if isinstance(depth, str) else dict(depth)
+        self.depth = DepthEstimator(**depth_cfg) if lift_3d else None
         self.erode_px, self.depth_band = erode_px, depth_band
         self._classes = None                       # phrases currently set as classes
 
@@ -57,11 +61,6 @@ class UltralyticsMethod(Method):
             self._classes = list(phrases)
         return list(phrases)
 
-    def _depth(self, frame: Frame) -> np.ndarray:
-        if self.depth == "sensor":
-            return frame.cameras[self.cam].depth
-        raise ValueError(f"unknown depth source {self.depth!r}")
-
     # ---- estimate -----------------------------------------------------------------------------
     def estimate(self, frame: Frame, targets: list[str]) -> MethodOutput:
         view = frame.cameras[self.cam]
@@ -75,7 +74,7 @@ class UltralyticsMethod(Method):
         cls = r.boxes.cls.cpu().numpy().astype(int) if r.boxes is not None else np.zeros(0, int)
         masks = r.masks.data.cpu().numpy().astype(bool) if r.masks is not None else None   # (N, H, W)
 
-        depth = self._depth(frame) if self.lift_3d else None
+        depth = self.depth(frame, self.cam) if self.lift_3d else None
         detections = []
         for i in range(len(boxes)):
             est = ObjectEstimate(name=class_names[cls[i]], score=float(scores[i]),
