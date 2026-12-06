@@ -2,7 +2,7 @@
 
     depth = DepthEstimator("sensor")
     depth = DepthEstimator("da3", weights="weights/DA3METRIC-LARGE")
-    d = depth(frame, cam="agentview")
+    d = depth(frame)                              # cam=None: the frame's first camera
 
 Modes:
 - sensor: the frame's own depth (simulator / RGB-D camera).
@@ -51,8 +51,8 @@ class DepthEstimator:
             return
         raise ValueError(f"unknown depth mode {mode!r}")
 
-    def __call__(self, frame: Frame, cam: str = "agentview") -> np.ndarray:
-        view = frame.cameras[cam]
+    def __call__(self, frame: Frame, cam: str | None = None) -> np.ndarray:
+        view = frame.cameras[frame.camera_name(cam)]
         if self.mode == "sensor":
             return view.depth
 

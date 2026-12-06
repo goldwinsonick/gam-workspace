@@ -56,11 +56,20 @@ class Frame:
     sim_state: Optional[np.ndarray] = None   # simulator only: set_init_state(sim_state) recreates the frame
     source: dict = field(default_factory=dict)   # where it came from, e.g. {"task": ..., "demo": ..., "step": ...}
 
-    def mask(self, obj_name: str, cam: str = "agentview") -> np.ndarray:
-        """Ground-truth mask (H, W) bool of one object in one camera."""
-        return self.cameras[cam].seg == self.objects[obj_name].seg_id
+    def camera_name(self, cam: Optional[str] = None) -> str:
+        """cam if given, else the frame's first camera ("agentview" for LIBERO, "color" for RealSense).
+        Every `cam` argument in perception_bench defaults to None and goes through here."""
+        if cam is None:
+            return next(iter(self.cameras))
+        if cam not in self.cameras:
+            raise KeyError(f"camera {cam!r} not in this frame; it has {list(self.cameras)}")
+        return cam
 
-    def box2d(self, obj_name: str, cam: str = "agentview") -> Optional[np.ndarray]:
+    def mask(self, obj_name: str, cam: Optional[str] = None) -> np.ndarray:
+        """Ground-truth mask (H, W) bool of one object in one camera."""
+        return self.cameras[self.camera_name(cam)].seg == self.objects[obj_name].seg_id
+
+    def box2d(self, obj_name: str, cam: Optional[str] = None) -> Optional[np.ndarray]:
         """Ground-truth 2D box (x1, y1, x2, y2) in pixels: the extent of the object's visible pixels.
         None if the object is not visible in this camera."""
         ys, xs = np.nonzero(self.mask(obj_name, cam))
@@ -77,25 +86,25 @@ class Frame:
 @dataclass
 class ObjectEstimate:
     """One object a method found. Fields a method cannot produce stay None."""
-    target: Optional[int] = None     # index of the target it is (0, 1, ...); None = seen but not a target
-    name: str = ""                   # what the method calls it (the phrase, a class name, ...)
-    score: float = 1.0
-    box2d: Optional[np.ndarray] = None    # (4,) x1, y1, x2, y2, pixels (in the main camera)
-    mask: Optional[np.ndarray] = None     # (H, W) bool
-    center: Optional[np.ndarray] = None   # (3,) world, metres
-    size: Optional[np.ndarray] = None     # (3,) 3D box extents, metres
-    R: Optional[np.ndarray] = None        # (3, 3) 3D box rotation, world (columns = box axes)
-    points: Optional[np.ndarray] = None   # (N, 3) object point cloud, world
-    extras: dict = field(default_factory=dict)   # method-specific (click point, class id, track id, ...)
+    target      : Optional[int] = None                  # index of the target it is (0, 1, ...); None = seen but not a target
+    name        : str = ""                              # what the method calls it (the phrase, a class name, ...)
+    score       : float = 1.0
+    box2d       : Optional[np.ndarray] = None           # (4,) x1, y1, x2, y2, pixels (in the main camera)
+    mask        : Optional[np.ndarray] = None           # (H, W) bool
+    center      : Optional[np.ndarray] = None           # (3,) world, metres
+    size        : Optional[np.ndarray] = None           # (3,) 3D box extents, metres
+    R           : Optional[np.ndarray] = None           # (3, 3) 3D box rotation, world (columns = box axes)
+    points      : Optional[np.ndarray] = None           # (N, 3) object point cloud, world
+    extras      : dict = field(default_factory=dict)    # method-specific (click point, class id, track id, ...)
 
 
 @dataclass
 class MethodOutput:
-    objects: list[ObjectEstimate]
-    depth: Optional[np.ndarray] = None     # (H, W) depth the method predicted, metres, if any
-    features: Optional[np.ndarray] = None  # backbone features, if any
-    time_ms: float = 0.0                   # filled by Method.__call__
-    trace: dict = field(default_factory=dict)   # in-between results, free-form (lists of ObjectEstimate where possible)
+    objects     : list[ObjectEstimate]
+    depth       : Optional[np.ndarray] = None     # (H, W) depth the method predicted, metres, if any
+    features    : Optional[np.ndarray] = None  # backbone features, if any
+    time_ms     : float = 0.0                   # filled by Method.__call__
+    trace       : dict = field(default_factory=dict)   # in-between results, free-form (lists of ObjectEstimate where possible)
 
     def for_target(self, i: int) -> Optional[ObjectEstimate]:
         """The highest-scoring object for target i, or None."""

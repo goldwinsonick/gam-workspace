@@ -1,0 +1,6 @@
+method: wilddet3d
+weights: weights/wilddet3d_general_v1.pt
+box_whl_perm: [1, 2, 0]          # general weights; [0, 1, 2] for the LIBERO / RoboTwin weights
+depth: sensor                    # null = WildDet3D predicts depth itself
+point_prompt: visual
+build: {score_threshold: 0.3}

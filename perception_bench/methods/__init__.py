@@ -9,6 +9,8 @@ import importlib
 METHODS = {
     "oracle": "perception_bench.methods.oracle:Oracle",
     "ultralytics": "perception_bench.methods.ultralytics:UltralyticsMethod",
+    "wilddet3d": "perception_bench.methods.wilddet3d:WildDet3DMethod",
+    "cotracker": "perception_bench.methods.cotracker:CoTrackerMethod",
 }
 
 

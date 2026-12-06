@@ -21,3 +21,4 @@ ipykernel
 -e third_party/Depth-Anything-3 
 
 pyrealsesne2
+lap==0.5.14

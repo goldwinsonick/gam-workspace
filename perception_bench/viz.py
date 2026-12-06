@@ -88,10 +88,11 @@ def depth_to_rgb(depth: np.ndarray, vmin: float | None = None, vmax: float | Non
 
 # ---- ground truth ---------------------------------------------------------------------------------
 
-def draw_gt(frame: Frame, cam: str = "agentview", masks: bool = True, boxes: bool = True,
+def draw_gt(frame: Frame, cam: str | None = None, masks: bool = True, boxes: bool = True,
             centers: bool = True, robot: bool = False, only_of_interest: bool = False) -> np.ndarray:
     """The camera image with the ground truth drawn on: masks, 2D boxes and names per object,
     and a cross where the object's true 3D position (its origin) projects."""
+    cam = frame.camera_name(cam)
     view = frame.cameras[cam]
     img = view.rgb.copy()
     if view.seg is None:
@@ -124,7 +125,7 @@ def name_color(name: str) -> tuple[int, int, int]:
     return tuple(int(c) for c in cv2.cvtColor(np.uint8([[[hue, 220, 255]]]), cv2.COLOR_HSV2RGB)[0, 0])
 
 
-def draw_estimates(frame: Frame, objects: MethodOutput | list[ObjectEstimate], cam: str = "agentview",
+def draw_estimates(frame: Frame, objects: MethodOutput | list[ObjectEstimate], cam: str | None = None,
                    masks: bool = True, boxes: bool = True, centers: bool = True, boxes3d: bool = False,
                    image: np.ndarray | None = None, color_by_name: bool = False) -> np.ndarray:
     """A method's objects drawn on the camera image (or on `image`, e.g. a ground-truth overlay).
@@ -133,7 +134,7 @@ def draw_estimates(frame: Frame, objects: MethodOutput | list[ObjectEstimate], c
     boxes3d: also draw each object's 3D box (center, size, R) as a projected wireframe.
     color_by_name: colour every object by its name instead (e.g. all detections of a prompt-free model)."""
     objs = objects.objects if isinstance(objects, MethodOutput) else objects
-    view = frame.cameras[cam]
+    view = frame.cameras[frame.camera_name(cam)]
     img = (view.rgb if image is None else image).copy()
     for o in objs:
         if color_by_name:
@@ -144,6 +145,8 @@ def draw_estimates(frame: Frame, objects: MethodOutput | list[ObjectEstimate], c
             img = overlay_mask(img, o.mask, color, 0.4)
         if boxes and o.box2d is not None:
             label = f"{'-' if o.target is None else o.target}: {o.name} {o.score:.2f}"
+            if "track_id" in o.extras:
+                label += f" #{o.extras['track_id']}"
             img = draw_box(img, o.box2d, color, label)
         if boxes3d and o.center is not None and o.size is not None:
             img = draw_box3d(img, o.center, o.size, o.R if o.R is not None else np.eye(3), view.K, view.E, color)
@@ -152,6 +155,47 @@ def draw_estimates(frame: Frame, objects: MethodOutput | list[ObjectEstimate], c
             if z > 0 and 0 <= u < img.shape[1] and 0 <= v < img.shape[0]:
                 img = draw_cross(img, u, v, color)
     return img
+
+
+def draw_output(frame: Frame, out: MethodOutput, targets: list[str], cam: str | None = None,
+                masks: bool = True, boxes: bool = True, boxes3d: bool = True,
+                image: np.ndarray | None = None) -> np.ndarray:
+    """What a method found, as live.py / view.py show it. With targets: every detection grey, the
+    targets coloured on top (with 3D boxes). Without targets: every detection coloured by its name."""
+    dets = out.trace.get("detections", [])
+    if not targets:
+        return draw_estimates(frame, dets, cam, masks=masks, boxes=boxes, boxes3d=boxes3d, image=image,
+                              color_by_name=True)
+    # grey: the detections that did not become a target (a target is a copy of its detection, same box)
+    others = [d for d in dets if d.box2d is None
+              or not any(o.box2d is not None and np.array_equal(o.box2d, d.box2d) for o in out.objects)]
+    img = draw_estimates(frame, others, cam, masks=masks, boxes=boxes, image=image)
+    img = draw_estimates(frame, out, cam, masks=masks, boxes=boxes, boxes3d=boxes3d, image=img)
+    return draw_points(out, img)
+
+
+def draw_points(out: MethodOutput, image: np.ndarray) -> np.ndarray:
+    """Tracked points (extras["points"], e.g. from CoTrackerMethod) in their target's colour:
+    filled = visible, hollow = hidden (extras["visible"]). Objects without points are left as they are."""
+    img = image.copy()
+    for o in out.objects:
+        if "points" not in o.extras or o.target is None:
+            continue
+        color = TARGET_COLORS[o.target % len(TARGET_COLORS)]
+        visible = o.extras.get("visible", np.ones(len(o.extras["points"]), bool))
+        for (x, y), vis in zip(o.extras["points"], visible):
+            p = (int(round(x)), int(round(y)))
+            cv2.circle(img, p, 5, (0, 0, 0), -1 if vis else 2, cv2.LINE_AA)      # dark outline, readable on any colour
+            cv2.circle(img, p, 4, color, -1 if vis else 1, cv2.LINE_AA)
+    return img
+
+
+def output_info(out: MethodOutput, targets: list[str]) -> str:
+    """Short summary for an info bar: detections, and targets found if there are targets."""
+    info = f"{len(out.trace.get('detections', []))} detections"
+    if targets:
+        info += f" | targets {len({o.target for o in out.objects})}/{len(targets)}"
+    return info
 
 
 def frame_title(frame: Frame) -> str:
@@ -186,12 +230,12 @@ def label(img: np.ndarray, text: str) -> np.ndarray:
     return out
 
 
-def contact_sheet(frames: list[Frame], cam: str = "agentview", cols: int = 5, thumb: int = 256,
+def contact_sheet(frames: list[Frame], cam: str | None = None, cols: int = 5, thumb: int = 256,
                   gt: bool = True) -> np.ndarray:
     """Many frames as a grid of thumbnails (RGB image), each labelled with its step."""
     tiles = []
     for fr in frames:
-        img = draw_gt(fr, cam, centers=False) if gt else fr.cameras[cam].rgb
+        img = draw_gt(fr, cam, centers=False) if gt else fr.cameras[fr.camera_name(cam)].rgb
         img = cv2.resize(img, (thumb, thumb), interpolation=cv2.INTER_AREA)
         tiles.append(label(img, f"step {fr.source.get('step', '?')}"))
     while len(tiles) % cols:
@@ -200,15 +244,15 @@ def contact_sheet(frames: list[Frame], cam: str = "agentview", cols: int = 5, th
     return np.concatenate(rows, axis=0)
 
 
-def make_video(frames: list[Frame], path, cam: str = "agentview", fps: int = 5, gt: bool = True) -> Path:
+def make_video(frames: list[Frame], path, cam: str | None = None, fps: int = 5, gt: bool = True) -> Path:
     """Write frames as an .mp4 (mp4v codec: plays in VS Code / VLC; for GitHub, convert to H.264)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    first = frames[0].cameras[cam].rgb
+    first = frames[0].cameras[frames[0].camera_name(cam)].rgb
     h, w = first.shape[:2]
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
     for fr in frames:
-        img = draw_gt(fr, cam) if gt else fr.cameras[cam].rgb
+        img = draw_gt(fr, cam) if gt else fr.cameras[fr.camera_name(cam)].rgb
         img = label(img, frame_title(fr))
         writer.write(cv2.cvtColor(img, cv2.COLOR_RGB2BGR))   # OpenCV writes BGR
     writer.release()

@@ -1,0 +1,34 @@
+# CoTrackerMethod (perception_bench/methods/cotracker.py). Commented lines show the default used when left out.
+# detection_state: the detector runs until it finds a target; tracking_state: CoTracker3 follows points,
+# and `association` finds each target among the detector's detections. Frames must come in order.
+
+method: cotracker
+
+# The detector: any method config (a path to its yaml, or the settings written inline here).
+# Its cam is replaced by the cam below. Its own tracker and depth settings still apply.
+detector:
+  method: ultralytics
+  weights: weights/yoloe-26x-seg.pt
+  predict: {conf: 0.05}
+  depth: {mode: sensor} 
+
+# In tracking_state, which detection is each target:
+#   most_points_inside  the detector runs every frame; each target takes the detection of its phrase holding most
+#                       of its points (inside the mask, or the box without a mask); none holds any = not found
+association: most_points_inside
+
+# CoTracker3 online checkpoint.
+weights: weights/scaled_online.pth
+
+# Points tracked per target: 1 = the box centre (GAM's choice); more = sampled inside the mask (or the box).
+points_per_object: 10
+
+# CoTracker online window in frames. The points move every window_len // 2 frames, once window_len
+# frames have been seen; in between they stay where they were.
+# window_len: 16
+
+# Camera of the frame to use (also given to the detector). null = the frame's first camera
+#   LIBERO: agentview | robot0_eye_in_hand    RealSense: color | infra1
+# cam: null
+
+# device: cuda

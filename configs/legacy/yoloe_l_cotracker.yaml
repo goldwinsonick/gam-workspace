@@ -1,0 +1,5 @@
+method: cotracker
+detector: configs/methods/yoloe_l.yaml
+weights: weights/scaled_online.pth
+tracking_mode: match         # YOLOE cannot take points: detect every frame, keep the detection holding the points
+points_per_object: 1

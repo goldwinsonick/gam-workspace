@@ -1,0 +1,5 @@
+method: ultralytics
+weights: weights/yoloe-11l-seg.pt
+predict: {conf: 0.05}
+tracker: configs/trackers/bytetrack.yaml
+depth: {mode: sensor}

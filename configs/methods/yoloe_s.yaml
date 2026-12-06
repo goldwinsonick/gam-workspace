@@ -1,3 +1,0 @@
-method  : ultralytics
-weights : weights/yoloe-11s-seg.pt
-conf    : 0.05

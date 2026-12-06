@@ -25,12 +25,13 @@ def mask_iou(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.logical_and(a, b).sum() / union) if union > 0 else 0.0
 
 
-def evaluate(frame: Frame, out: MethodOutput, gt: dict, cam: str = "agentview") -> list[dict]:
+def evaluate(frame: Frame, out: MethodOutput, gt: dict, cam: str | None = None) -> list[dict]:
     """One row per target that has a ground-truth object (gt = {target index: object name}).
     Metrics a method cannot produce are NaN.
 
     center_err_m compares with the object's origin as LIBERO defines it (often its base), so a method
     that predicts the 3D box centre has a small built-in offset; compare methods with each other."""
+    cam = frame.camera_name(cam)
     rows = []
     for t, name in gt.items():
         if name is None:

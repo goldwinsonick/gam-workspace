@@ -1,4 +1,3 @@
 method: ultralytics
 weights: weights/sam3.pt
-conf: 0.25
-quantize: 16
+predict: {conf: 0.25, quantize: 16}

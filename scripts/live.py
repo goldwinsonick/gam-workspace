@@ -1,6 +1,6 @@
 """Run a perception method on the live RealSense stream.
 
-Keys: q quit, s save the current frame (needs --out).
+Keys: q quit, s save the current frame (needs --out), r reset the method (trackers start again).
 """
 import argparse
 import time
@@ -13,7 +13,7 @@ import yaml
 from perception_bench.frame import save_frame
 from perception_bench.methods import build_method
 from perception_bench.sources.realsense import CAM, RealSense
-from perception_bench.viz import depth_to_rgb, draw_estimates, label
+from perception_bench.viz import depth_to_rgb, draw_output, label, output_info
 
 
 class HelpFormat(argparse.RawDescriptionHelpFormatter):
@@ -41,7 +41,6 @@ def main():
 
     targets = [t.strip() for t in args.targets.split(",") if t.strip()]
     cfg = yaml.safe_load(open(args.method))
-    cfg["cam"] = CAM                                   # RealSense frames have one camera, "color"
     method = build_method(cfg)
 
     out_dir = Path(args.out) if args.out else None
@@ -51,15 +50,8 @@ def main():
         while True:
             fr = cam.read()
             out = method(fr, targets)
-            show2d = not args.no_2d                                                # masks + 2D boxes
-            if targets:
-                det = draw_estimates(fr, out.trace.get("detections", []), cam=CAM,     # everything seen: grey
-                                     masks=show2d, boxes=show2d)
-                det = draw_estimates(fr, out, cam=CAM, image=det,                      # best per target: coloured,
-                                     masks=show2d, boxes=show2d, boxes3d=not args.no_3d)   # with its 3D box
-            else:                                                                  # no targets: every detection,
-                det = draw_estimates(fr, out.trace.get("detections", []), cam=CAM,     # coloured by class name
-                                     masks=show2d, boxes=show2d, boxes3d=not args.no_3d, color_by_name=True)
+            det = draw_output(fr, out, targets, CAM, masks=not args.no_2d, boxes=not args.no_2d,
+                              boxes3d=not args.no_3d)
             dep = depth_to_rgb(fr.cameras[CAM].depth, 0.0, args.max_depth)
             now = time.perf_counter()
             a = 0.1                                                                # smoothing: recent ~10 frames
@@ -68,14 +60,14 @@ def main():
             t_prev = now
             view = np.concatenate([det, dep], axis=1)
             if not args.no_info:
-                info = f"{fps:.1f} fps | method {method_ms:.0f} ms | {len(out.trace.get('detections', []))} detections"
-                if targets:
-                    info += f" | targets {len({o.target for o in out.objects})}/{len(targets)}"
-                view = label(view, f"{info} | q quit, s save")
+                view = label(view, f"{fps:.1f} fps | method {method_ms:.0f} ms | {output_info(out, targets)} | q quit, s save, r reset")
             cv2.imshow("live", cv2.cvtColor(view, cv2.COLOR_RGB2BGR))
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q"):
                 break
+            if key == ord("r"):
+                method.reset()
+                print("method reset")
             if key == ord("s") and out_dir is None:
                 print("no --out given, frame not saved")
             elif key == ord("s"):

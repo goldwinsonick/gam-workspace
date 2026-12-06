@@ -1,0 +1,4 @@
+method: ultralytics
+weights: weights/yoloe-11l-seg.pt
+predict: {conf: 0.05}
+depth: {mode: da3, weights: weights/DA3METRIC-LARGE}

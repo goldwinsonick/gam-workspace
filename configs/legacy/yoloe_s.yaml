@@ -1,0 +1,3 @@
+method: ultralytics
+weights: weights/yoloe-11s-seg.pt
+predict: {conf: 0.05}

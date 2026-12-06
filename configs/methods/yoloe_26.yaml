@@ -1,0 +1,39 @@
+# Method: Ultralytics for supported YOLO and SAM family models. (https://docs.ultralytics.com/models)
+method: ultralytics
+
+# Weights file path
+# - yoloe-26x-seg.pt
+# - yoloe-26x-seg-pf.pt
+# - sam3.pt
+weights: weights/yoloe-26x-seg.pt
+
+# Ultralytics prediction settings, passed through unchanged (Ultralytics' names and defaults).
+predict:
+  conf: 0.05              # min score to keep a detection (Ultralytics default 0.25)
+  # iou: 0.5              # NMS: boxes overlapping more than this are merged
+  # imgsz: 640            # image size the model runs at; int, or [h, w]
+  # max_det: 300          # max detections per image
+  # agnostic_nms: false   # true = NMS across classes (one box per object even if two phrases match)
+  # classes: null         # keep only these class ids, e.g. [0, 2]
+  # quantize: null        # 16 = fp16 (less GPU memory, faster); null/32 = fp32
+  # device: null          # null = auto; 0 = first GPU; cpu
+  # augment: false        # test-time augmentation (slower)
+  # retina_masks: true    # set to true by the method (full-resolution masks); false = model resolution
+
+# Tracker
+tracker: configs/trackers/bytetrack.yaml
+# Some models have their own tracker built in (like the YOLO family).
+# Options: bytetrack.yaml | botsort.yaml | ocsort.yaml | deepocsort.yaml | fasttrack.yaml | tracktrack.yaml
+
+# Camera of the frame to use. null = the frame's first camera
+# cam: null
+#   LIBERO: agentview | robot0_eye_in_hand    RealSense: color | infra1
+
+# 3D from masks (or boxes) + depth. null = 2D only (no 3D boxes).
+#   {mode: sensor}                                    the frame's own depth (simulator / RGB-D camera)
+#   {mode: da3, weights: weights/DA3METRIC-LARGE}     Depth Anything 3 from rgb alone
+depth: {mode: sensor}
+
+# 2D to 3D lifting options
+# erode_px: 2             # shrink the mask by this many pixels first (drops edge pixels that hit the background)
+# depth_band: 0.10        # keep points within this many metres of the mask's median depth

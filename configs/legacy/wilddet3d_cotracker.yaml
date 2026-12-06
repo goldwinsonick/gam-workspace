@@ -1,0 +1,5 @@
+method: cotracker
+detector: configs/methods/wilddet3d.yaml
+weights: weights/scaled_online.pth
+tracking_mode: prompt        # GAM's text+track: first frame text, then the tracked points as prompts
+points_per_object: 1

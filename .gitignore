@@ -9,6 +9,7 @@ __pycache__/
 data/
 results/
 weights/
+videos/
 
 # Model files anywhere (e.g. Ultralytics drops mobileclip_blt.ts into the current folder)
 *.pt

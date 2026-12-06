@@ -1,0 +1,49 @@
+# WildDet3DMethod (perception_bench/methods/wilddet3d.py). Commented lines show the default used when left out.
+# Needs the wilddet3d package (installed with Grounded-Action-Model), and LingBot-Depth's model.pt in the
+# Hugging Face cache (WildDet3D reads its config from there):
+#   hf download robbyant/lingbot-depth-postrain-dc-vitl14 model.pt
+
+method: wilddet3d
+
+# Checkpoint:
+#   weights/wilddet3d_general_v1.pt                general (in the wild)
+#   weights/checkpoints/wilddet3d_libero_pro.pt    fine-tuned on LIBERO (GAM's LIBERO-PRO detector)
+weights: weights/wilddet3d_general_v1.pt
+
+# Order of the box extents (w, h, l) onto the box's own x, y, z axes. Depends on the checkpoint:
+#   [1, 2, 0]  general weights        [0, 1, 2]  LIBERO / RoboTwin weights
+# Wrong order: looks fine on symmetric objects, wrong on long or flat ones.
+box_whl_perm: [1, 2, 0]
+
+# Camera of the frame to use. null = the frame's first camera
+#   LIBERO: agentview | robot0_eye_in_hand    RealSense: color | infra1
+# cam: null
+
+# Depth fed into WildDet3D:
+#   null    WildDet3D predicts depth itself from rgb
+#   sensor  the frame's own depth is given as input (simulator / RGB-D camera)
+# 3D boxes come from WildDet3D either way.
+depth: sensor
+
+# How point prompts (estimate(frame, targets, points=...)) are read:
+#   visual            find objects like the one under the points (GAM's choice)
+#   geometric         just the object under the points
+#   "visual: cup"     visual, with a category name
+#   "geometric: cup"  geometric, with a category name
+#   object            WildDet3D's default
+point_prompt: visual
+
+# Passed unchanged to wilddet3d.inference.build_model.
+build:
+  score_threshold: 0.3              # min score to keep a detection (WildDet3D default 0.3)
+  # nms: true                       # remove overlapping duplicate boxes (per prompt)
+  # iou_threshold: 0.6              # NMS: boxes overlapping more than this are merged
+  # use_predicted_intrinsics: false # true = WildDet3D's own estimate of K instead of the camera's
+  # canonical_rotation: false       # box sizes normalised to W <= L, yaw to [0, 180)
+  # ambiguous_rotation: false       # yaw normalised to [0, 180)
+  # sam3_checkpoint, backbone_freeze_blocks, lingbot_encoder_freeze_blocks: training only, not used here
+  # checkpoint, device, skip_pretrained, use_depth_input_test: set by the method from the fields above
+
+# bf16: false                      # bfloat16 autocast; GAM reports ~40% faster, boxes within ~1 px
+bf16: true
+# device: cuda

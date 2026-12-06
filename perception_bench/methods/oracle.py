@@ -14,20 +14,21 @@ from perception_bench.targets import match_ground_truth
 class Oracle(Method):
     name = "oracle"
 
-    def __init__(self, cam: str = "agentview"):
-        self.cam = cam
+    def __init__(self, cam: str | None = None):
+        self.cam = cam                              # None: the frame's first camera
 
     def estimate(self, frame: Frame, targets: list[str]) -> MethodOutput:
         gt = match_ground_truth(frame, targets)     # the oracle may look at the answer; real methods may not
-        view = frame.cameras[self.cam]
+        cam = frame.camera_name(self.cam)
+        view = frame.cameras[cam]
         objects = []
         for i, phrase in enumerate(targets):
             name = gt.get(i)
             if name is None:
                 continue
             obj = frame.objects[name]
-            mask = frame.mask(name, self.cam)
-            box = frame.box2d(name, self.cam)
+            mask = frame.mask(name, cam)
+            box = frame.box2d(name, cam)
             if box is None:                         # not visible in this camera: nothing to report
                 continue
             objects.append(ObjectEstimate(
