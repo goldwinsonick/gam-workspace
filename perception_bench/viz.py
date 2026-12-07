@@ -175,18 +175,19 @@ def draw_output(frame: Frame, out: MethodOutput, targets: list[str], cam: str | 
 
 
 def draw_points(out: MethodOutput, image: np.ndarray) -> np.ndarray:
-    """Tracked points (extras["points"], e.g. from CoTrackerMethod) in their target's colour:
-    filled = visible, hollow = hidden (extras["visible"]). Objects without points are left as they are."""
+    """Every tracked point (trace["points"], e.g. from CoTrackerMethod), whether or not its target was found,
+    in its target's colour (trace["point_target"]): filled = visible, hollow = hidden (trace["point_visible"]).
+    No trace["points"] = the image unchanged."""
     img = image.copy()
-    for o in out.objects:
-        if "points" not in o.extras or o.target is None:
-            continue
-        color = TARGET_COLORS[o.target % len(TARGET_COLORS)]
-        visible = o.extras.get("visible", np.ones(len(o.extras["points"]), bool))
-        for (x, y), vis in zip(o.extras["points"], visible):
-            p = (int(round(x)), int(round(y)))
-            cv2.circle(img, p, 5, (0, 0, 0), -1 if vis else 2, cv2.LINE_AA)      # dark outline, readable on any colour
-            cv2.circle(img, p, 4, color, -1 if vis else 1, cv2.LINE_AA)
+    if "points" not in out.trace:
+        return img
+    pts, owner = out.trace["points"], out.trace["point_target"]
+    visible = out.trace.get("point_visible", np.ones(len(pts), bool))
+    for (x, y), t, vis in zip(pts, owner, visible):
+        p = (int(round(x)), int(round(y)))
+        color = TARGET_COLORS[int(t) % len(TARGET_COLORS)]
+        cv2.circle(img, p, 5, (0, 0, 0), -1 if vis else 2, cv2.LINE_AA)      # dark outline, readable on any colour
+        cv2.circle(img, p, 4, color, -1 if vis else 1, cv2.LINE_AA)
     return img
 
 

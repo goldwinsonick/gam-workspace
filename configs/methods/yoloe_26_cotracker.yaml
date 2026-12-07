@@ -12,10 +12,17 @@ detector:
   predict: {conf: 0.05}
   depth: {mode: sensor} 
 
-# In tracking_state, which detection is each target:
-#   most_points_inside  the detector runs every frame; each target takes the detection of its phrase holding most
-#                       of its points (inside the mask, or the box without a mask); none holds any = not found
+# In tracking_state the detector runs every frame, and CoTracker moves the points every window_len // 2 frames.
+# Which detection is each target:
+# - on frames CoTracker ran (the points are for this frame):
+#     most_points_inside    the detection of its phrase holding most of its points (inside the mask, or the box
+#                           without a mask); none holds any = not found
 association: most_points_inside
+# - on frames CoTracker did not run (the points are older):
+#     nearest_previous_box  the detection of its phrase whose box centre is nearest its box of the previous frame;
+#                           not found on the previous frame, or farther than max_distance_px = not found
+stale_association: nearest_previous_box
+max_distance_px: 1000    # pixels, centre to centre
 
 # CoTracker3 online checkpoint.
 weights: weights/scaled_online.pth

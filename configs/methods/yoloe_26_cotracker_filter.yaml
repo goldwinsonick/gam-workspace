@@ -1,0 +1,28 @@
+# TemporalFilter (perception_bench/methods/temporal_filter.py) around another method. Commented lines show the
+# default used when left out. Frames must come in order.
+# Per target: no detection -> keep the last output; outlier (jumped too far) -> ignored, unless it keeps
+# happening; otherwise -> One Euro filter on box2d, center, size.
+
+method: temporal_filter
+
+# The method to filter: any method config (a path to its yaml, or the settings written inline here).
+# Its cam is replaced by the cam below.
+wrapped: configs/methods/yoloe_26_cotracker.yaml
+
+# A detection that jumped too far from the target's last output is ignored (held like a miss).
+outlier:
+  min_iou: 0.2          # box2d IoU with the last output below this = outlier
+  max_jump_m: 1.0      # 3D centre moved more than this (metres) = outlier; only when the method gives center
+  max_in_a_row: 3       # more outliers in a row than this = accepted: it really moved, the filter starts again
+
+# One Euro filter on box2d, center, size (Casiez et al., CHI 2012).
+one_euro:
+  min_cutoff: 1.0       # Hz; cutoff when still. Lower = smoother, more lag
+  beta: 0.0             # how fast the cutoff rises with speed. Higher = less lag when moving (0 = plain low-pass)
+  d_cutoff: 1.0         # Hz; cutoff of the speed estimate
+  rate: 30              # frames per second of the stream (a frame has no timestamp)
+
+# Frames in a row without an accepted detection before a target is dropped (stops being shown).
+max_missed: 10
+
+# cam: null             # camera of the frame; null = the frame's first camera

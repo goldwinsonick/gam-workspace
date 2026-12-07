@@ -11,6 +11,7 @@ METHODS = {
     "ultralytics": "perception_bench.methods.ultralytics:UltralyticsMethod",
     "wilddet3d": "perception_bench.methods.wilddet3d:WildDet3DMethod",
     "cotracker": "perception_bench.methods.cotracker:CoTrackerMethod",
+    "temporal_filter": "perception_bench.methods.temporal_filter:TemporalFilter",
 }
 
 
