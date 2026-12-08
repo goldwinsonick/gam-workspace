@@ -23,7 +23,7 @@ To answer those question, I experimented with the following tools:
 The system starts with data collection from a camera (Realsense D435i) or a simulator (LIBERO), stored as .npz files in `data/` containing `Frame` objects.
 
 <div align="center">
-<video src="docs/assets/perception_raw_9.mp4" controls height="300"></video>
+<video src="https://github.com/user-attachments/assets/fd3c20fc-8661-4b1e-a0d0-f8a11c6ab302" controls height="300"></video>
 </div>
 
 ### 2. Object-Centric Perception
@@ -31,7 +31,7 @@ These frames that contains **RGBD Images** and **Camera Intrinsics** is then fee
 The output of this step is MethodOutput (2D Boxes, 3D Boxes, Depth Image).
 
 <div align="center">
-    <video src="docs/assets/perception_track_1_9.mp4" controls height="300"></video>
+    <video src="https://github.com/user-attachments/assets/0faf62b1-63ae-4c50-a9fa-5cb817f4e87" controls height="300"></video>
 </div>
 
 The output still needs lots of work, especially for the detection.
@@ -60,8 +60,8 @@ The idea is to give the policy a sense of the path from the robot end efector to
 > And now that I think about it, this could be the other way around. The policy decides when to give command the robot to move using classical robotics approach like trajectory planning and switch to action chunks when dealing with complex task like picking up a bowl.
 
 <div align="center">
-    <video src="docs/assets/perception_perception_9.mp4" controls height="300"></video>
-    <video src="docs/assets/perception_grounded_9.mp4" controls height="300"></video>
+    <video src="https://github.com/user-attachments/assets/c8dd561e-19f4-4571-9c58-f8e6e36ca09c" controls height="300"></video>
+    <video src="https://github.com/user-attachments/assets/23bfe04b-6ab8-4478-ba56-f908bef595b4" controls height="300"></video>
 </div>
 
 ### 4. Encoder + Policy Training
@@ -157,9 +157,9 @@ Got Object-Language (1.0) and Goal-Object (0.6). Similar to paper's (0.99 and 0.
         <th>goal-obj t06</th>
     </tr>
     <tr>
-        <td><video src="docs/assets/libero_t01_goal-obj.mp4" controls />
-        <td><video src="docs/assets/libero_t05_goal-obj.mp4" controls />
-        <td><video src="docs/assets/libero_t06_goal-obj.mp4" controls />
+        <td><video src="https://github.com/user-attachments/assets/d9f55ecf-7291-4435-b108-04c8305f026d" controls />
+        <td><video src="https://github.com/user-attachments/assets/b644b6d5-1bdd-458f-90b5-6ccc0d4b00b9" controls />
+        <td><video src="https://github.com/user-attachments/assets/d22235e0-8cba-4971-b1c5-1cd099bc021c" controls />
     </tr>
     <tr>
         <td><b>Task:</b> put the bowl on top of the cabinet</td>
