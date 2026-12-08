@@ -1,14 +1,90 @@
-# gam-workspace
+<h1 align="center">gam-workspace</h1>
 
-This repository contains my workspace experimenting with the [**Grounded Action Model (GAM)**](https://grounded-action-model.github.io/).
+This repository contains my workspace experimenting with the [**Grounded Action Model (GAM)**](https://grounded-action-model.github.io/), focusing on perceptions.
+
+There are few main questions I want to answer:
+- Can GAM's image grounding pipeline (WildDet3D + Cotracker3) be replaced with ligther models?
+- Does adding a motion path as a grounding signal improve the performance of GAM?
+- In GAM's object tracking pipeline, what recovery behaviour should be implemented when the object is lost?
+
+To answer those question, I experimented with the following tools:
+- Object Detections (**YOLOE**, **YOLO-World**, **SAM3**)
+- Depth Estimation (**Depth Anything 3**)
+- Object Tracking (**CoTracker3**)
+- Trajectory Planner (**Djisktra**)
+
+---
+
+## System architecture
+
+<img src="docs/assets/system_architecture.png" />
+
+### 1. Data Collection
+The system starts with data collection from a camera (Realsense D435i) or a simulator (LIBERO), stored as .npz files in `data/` containing `Frame` objects.
+
+<div align="center">
+<video src="docs/assets/perception_raw_9.mp4" controls height="300"></video>
+</div>
+
+### 2. Object-Centric Perception
+These frames that contains **RGBD Images** and **Camera Intrinsics** is then feed into object detection/tracking (**YOLOE** + **CoTracker**), lifted to 3D boxes (use sensor data / DepthAnything3), and post-processed with **One Euro Filter** and missing frame handling.
+The output of this step is MethodOutput (2D Boxes, 3D Boxes, Depth Image).
+
+<div align="center">
+    <video src="docs/assets/perception_track_1_9.mp4" controls height="300"></video>
+</div>
+
+The output still needs lots of work, especially for the detection.
+
+- YOLOE is able to detect reliably basic objects given prompts like `person`, `phone`, `cup`.
+
+- It detects attributes like `blue cup` or `red cup` but less reliably with some loss detections if the object moves.
+
+- Object behind another object is not detected most of the time. Although, the cotracker3 is able to track the visible points. 
+
+I also tried replacing the Depth Sensor data with DepthAnything3 + RGB Image, but as expected, there's scale ambiguity.
+
+Post processing in TemporalFilter method:
+
+- The One Euro Filter is able to smooth the 3D Boxes movement but adds a bit of a delay.
+- Sudden jumps are eliminated through outlier detections.
+- Missing detections are handled by keeping last known position for a few frames.
+
+### 3. Trajectory Planner Perception and Image Grounding
+
+The depth image is converted into voxel grids and inflated.
+Then, we use Dijsktra to generate the path from the robot's end-effector to the target.
+
+The idea is to give the policy a sense of the path from the robot end efector to the target's object. Although I still need to read more literature and testing to know whether this helps or worsen the model.
+
+> And now that I think about it, this could be the other way around. The policy decides when to give command the robot to move using classical robotics approach like trajectory planning and switch to action chunks when dealing with complex task like picking up a bowl.
+
+<div align="center">
+    <video src="docs/assets/perception_perception_9.mp4" controls height="300"></video>
+    <video src="docs/assets/perception_grounded_9.mp4" controls height="300"></video>
+</div>
+
+### 4. Encoder + Policy Training
+
+> Still in progress.
+> Needs computing power and time to train the policy model.
+
+Converts the perception output into tokens through encoders and feed into the policy model for training.
+
+
+---
 
 The project was tested on:
 - **Google Colab extension in VSCode** for GPU runtimes (T4 / L4).
+    > for heavy VRAM use (WildDet3D, SAM3, LIBERO Evaluation)
 - **Local Machine** with **RTX 3060 6GB** and **24GB RAM**.
+    > for most of *perception bench* work without WildDet3D
 
-Dataset comes from **LIBERO Simulations** and **Realsense D435i** recordings.
+Dataset comes from **LIBERO Simulations** and **Realsense D435i** recordings, stored as .npz files in `data/`.
 
-## Project Structure
+---
+
+## Project Structure and Setup
 
 ```
 gam-workspace/
@@ -25,102 +101,35 @@ gam-workspace/
 ├── pyproject.toml          # perception_bench deps
 └── requirements.txt
 ```
+To setup the workspace, follow the
+[**Setup Instruction Guide**](docs/manual_setup.md).
 
-## Dependencies
+## Usage
 
-Tested with Python 3.11, uv, CUDA driver supporting CUDA 13.0 (RTX 3060).
-
-### 1. Clone and environment
-
-```bash
-git clone --recursive https://github.com/goldwinsonick/gam-workspace.git   # brings GAM, LIBERO-PRO, Depth-Anything-3
-cd gam-workspace
-uv venv --python 3.11 && source .venv/bin/activate
-
-# torch first, from the PyTorch index (not on PyPI with CUDA 13)
-uv pip install "torch==2.13.*" "torchvision==0.28.*" --index-url https://download.pytorch.org/whl/cu130
-
-# everything else (simulator, perception_bench, Ultralytics, Depth Anything 3)
-uv pip install -r requirements.txt
-```
-
-Pins that matter: `numpy==1.26.4` (robosuite 1.4 segmentation breaks on numpy 2) and `pandas==2.2.3`
-(pandas 3 needs numpy 2). Check with `uv pip install --dry-run ...` before adding packages, so
-nothing replaces them silently.
-
-### 2. LIBERO-PRO
-
-LIBERO-PRO is not a pip package; put it on the Python path and answer its first-run question once:
-
-```bash
-echo "$PWD/LIBERO-PRO" > .venv/lib/python3.11/site-packages/libero_pro.pth
-echo n | python -c "import libero.libero"
-```
-
-### 3. Model weights
-
-All weights go to `weights/` (gitignored). Download them explicitly; the code expects the files to
-exist and does not fetch gated models.
-
-```bash
-mkdir -p weights
-A=https://github.com/ultralytics/assets/releases/download/v8.4.0
-
-# YOLOE (open-vocabulary detection + segmentation) and its text encoder
-curl -L --fail -o weights/yoloe-11s-seg.pt   $A/yoloe-11s-seg.pt
-curl -L --fail -o weights/yoloe-11l-seg.pt   $A/yoloe-11l-seg.pt
-curl -L --fail -o weights/mobileclip_blt.ts  $A/mobileclip_blt.ts     # 572 MB
-
-# YOLO-World (open-vocabulary detection, boxes only)
-curl -L --fail -o weights/yolov8s-worldv2.pt $A/yolov8s-worldv2.pt
-curl -L --fail -o weights/yolov8l-worldv2.pt $A/yolov8l-worldv2.pt
-
-# Depth Anything 3, metric model (Apache 2.0)
-hf download depth-anything/DA3METRIC-LARGE --local-dir weights/DA3METRIC-LARGE
-
-# SAM 3 (gated: request access at https://huggingface.co/facebook/sam3, then log in)
-hf auth login
-hf download facebook/sam3 sam3.pt --local-dir weights
-```
-
-Ultralytics looks for helper files (like `mobileclip_blt.ts`) in the current folder, then in its
-`weights_dir` setting, and downloads them into the current folder if both miss. Point the setting at
-`weights/` once:
-
-```bash
-yolo settings weights_dir="$PWD/weights"
-```
-
-### 4. LIBERO demonstrations (for frame export)
-
-```bash
-B=https://huggingface.co/datasets/yifengzhu-hf/LIBERO-datasets/resolve/main
-mkdir -p data/libero/libero_object data/libero/libero_goal
-curl -L --fail -C - -o data/libero/libero_object/pick_up_the_alphabet_soup_and_place_it_in_the_basket_demo.hdf5 \
-  $B/libero_object/pick_up_the_alphabet_soup_and_place_it_in_the_basket_demo.hdf5
-for t in put_the_bowl_on_top_of_the_cabinet put_the_cream_cheese_in_the_bowl; do
-  curl -L --fail -C - -o data/libero/libero_goal/${t}_demo.hdf5 $B/libero_goal/${t}_demo.hdf5
-done
-```
-
-Frames are exported from these with [02_libero_source.ipynb](./notebooks/02_libero_source.ipynb).
-
-## How to Use
-
-### Quick Demos
+### Available Scripts
 ``` bash
-python scripts/live.py --method configs/methods/sam3.yaml --targets "person,phone" 
+# Run perception live on camera (realsense d435i)
+python scripts/live.py --method configs/methods/yoloe_26_cotracker_filter.yaml --targets "cup"
 ```
 
 ``` bash
-python scripts/record.py --out data/perception_bench/realsense/cafe --name cafe_01
+# Record perception data from camera (realsense d435i)
+python scripts/record.py --out data/perception_bench/realsense/desk_with_cups --name desk_with_cups
 ```
 
 ``` bash
-python scripts/view.py data/perception_bench/libero_goal/frames
+# View recorded perception data, optionally with a method running on it
+python scripts/view.py data/perception_bench/realsense/desk_with_cups/desk_with_cups_9
+python scripts/view.py data/perception_bench/realsense/desk_with_cups/desk_with_cups_9 \
+    --method configs/methods/yoloe_26_cotracker_filter.yaml --targets "water bottle"
 ```
 
-## Notes / LogBooks
+## Additional Notes
+
+This `gam-workspace` repository is really an interesting entry for me to the robot learning world coming from classical robotics background.
+
+A lot of the code structure are still non-ideally structured and written for experimenting. Might need re-factoring if things get too hard to scale. I've also tried out other tools like MuJoCo, LIBERO-PRO, and LeRobot in the process.
+
 
 ### 01/12/2026 - MuJoCo and LeRobot's LIBERO Tutorial
 
@@ -158,3 +167,13 @@ Got Object-Language (1.0) and Goal-Object (0.6). Similar to paper's (0.99 and 0.
         <td><b>Task:</b> put the cream cheese in the bowl</td>
     </tr>
 </table>
+
+A lot of these evaluation are very slow to generate even using the L4 GPU from Google Colab.
+
+I tried the Goal - Object LIBERO-PRO evaluation and it seems that a lot of the time, the robot is not able to pick up the bowl or an object. Either a perception problem or the fact that this is an imitation learning that is not able to generalized how to pick up item.
+
+I also suspected the GAM's struggle in Pos tasks is due to it memorizing the position of the object/target rather than the task itself.
+
+### 04/12/2026 - 08/12/2026 Perception Bench Development
+
+The idea is to put aside the robot learning part and focus on analysing and trying out the perception that can be given to robots. After finishing the robot learning, I want to focus on how well (or how bad) the perception is for the robot to learn.

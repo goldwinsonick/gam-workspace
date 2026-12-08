@@ -1,0 +1,41 @@
+# Perception (perception_bench/run_perception.py): the method, the path planner and the grounding mask, in one file.
+# Commented lines show the default used when left out.
+
+# Camera of the frame to use (also given to the method). null = the frame's first camera
+#   LIBERO: agentview | robot0_eye_in_hand    RealSense: color | infra1
+# cam: null
+
+# The method: TemporalFilter around CoTracker3 around YOLOE-26 (same as configs/methods/yoloe_26_cotracker_filter.yaml).
+# Any method config works here, inline or as a path to its yaml. See configs/methods/ for what each setting does.
+method:
+  method: temporal_filter
+  outlier: {min_iou: 0.2, max_jump_m: 1.0, max_in_a_row: 3}
+  one_euro: {min_cutoff: 1.0, beta: 0.0, d_cutoff: 1.0, rate: 30}
+  max_missed: 10
+  wrapped:
+    method: cotracker
+    association: most_points_inside
+    stale_association: nearest_previous_box
+    max_distance_px: 1000
+    weights: weights/scaled_online.pth
+    points_per_object: 10
+    detector:
+      method: ultralytics
+      weights: weights/yoloe-26x-seg.pt
+      predict: {conf: 0.05}
+      depth: {mode: sensor}
+
+# Path planner (perception_bench/path_planner.py): voxel grid with a costmap, then the cheapest path.
+planner:
+  voxel: 0.02             # metres per cell
+  clearance: 0.03         # metres kept from obstacles (impassable)
+  inflation_radius: 0.15  # metres around obstacles that cost more
+  cost_scaling: 20.0      # how fast that extra cost falls off with distance
+  inflation_weight: 10.0  # extra cost right at the clearance edge
+  max_depth: 1.5          # scene pixels farther than this (metres) are not obstacles
+  margin: 0.10            # metres added around obstacles, start and goal: room to go around and over
+
+# Grounding mask (perception_bench/grounding_mask.py). Leave the section out = no mask.
+mask:
+  width_px: 20            # thickness of the path band, pixels
+  path: false             # true = keep a band along the path too; false = target boxes only
