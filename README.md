@@ -11,7 +11,7 @@ To answer those question, I experimented with the following tools:
 - Object Detections (**YOLOE**, **YOLO-World**, **SAM3**)
 - Depth Estimation (**Depth Anything 3**)
 - Object Tracking (**CoTracker3**)
-- Trajectory Planner (**Djisktra**)
+- Trajectory Planner (**Dijsktra**)
 
 ---
 
@@ -31,7 +31,7 @@ These frames that contains **RGBD Images** and **Camera Intrinsics** is then fee
 The output of this step is MethodOutput (2D Boxes, 3D Boxes, Depth Image).
 
 <div align="center">
-    <video src="https://github.com/user-attachments/assets/0faf62b1-63ae-4c50-a9fa-5cb817f4e87" controls height="300"></video>
+    <video src="https://github.com/user-attachments/assets/3583ef1d-d4bd-4c38-816d-70e7949f354f" controls height="300"></video>
 </div>
 
 The output still needs lots of work, especially for the detection.
